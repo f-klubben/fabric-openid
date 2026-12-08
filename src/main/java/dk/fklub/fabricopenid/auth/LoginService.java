@@ -19,7 +19,7 @@ public final class LoginService implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger("fabric-openid");
 
     private final Config config;
-    private final ProviderClient provider;
+    private ProviderClient provider;
     private final LoginManager logins = new LoginManager();
 
     private Players players;
@@ -27,7 +27,6 @@ public final class LoginService implements AutoCloseable {
 
     public LoginService(Config config) {
         this.config = config;
-        this.provider = new ProviderClient(config);
     }
 
     public void start(Players players) {
@@ -37,9 +36,13 @@ public final class LoginService implements AutoCloseable {
             return;
         }
         try {
+            provider = new ProviderClient(config);
             callback = new CallbackServer(config.listenHost(), config.listenPort(), this::callback);
             callback.start();
             LOG.info("fabric-openid: login callback listening on {}:{}/callback", config.listenHost(), callback.port());
+        } catch (IllegalArgumentException e) {
+            callback = null;
+            LOG.error("fabric-openid: config/fabric-openid.json is invalid; /login is disabled", e);
         } catch (IOException e) {
             callback = null;
             LOG.error("fabric-openid: cannot bind {}:{}; /login is disabled", config.listenHost(), config.listenPort(), e);
