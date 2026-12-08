@@ -121,6 +121,40 @@ class LoginFlowTest {
         assertTrue(players.notifications.isEmpty());
     }
 
+    @Test
+    void groupsAreResyncedWhileThePlayerStaysLoggedIn() throws Exception {
+        UUID player = UUID.randomUUID();
+        login(player);
+        assertNotNull(players.tagCalls.poll(2, TimeUnit.SECONDS));
+
+        provider.groups = List.of("TREO");
+        service.joined(player);
+
+        TagCall call = players.tagCalls.poll(2, TimeUnit.SECONDS);
+        assertNotNull(call);
+        assertEquals(List.of("TREO"), call.groups());
+    }
+
+    @Test
+    void anExpiredAccessTokenIsRefreshedBeforeTheNextSync() throws Exception {
+        UUID player = UUID.randomUUID();
+        login(player);
+        assertNotNull(players.tagCalls.poll(2, TimeUnit.SECONDS));
+
+        provider.accessExpired = true;
+        service.joined(player);
+
+        TagCall call = players.tagCalls.poll(2, TimeUnit.SECONDS);
+        assertNotNull(call);
+        assertEquals(List.of("TREO", "F-Kult"), call.groups());
+    }
+
+    private void login(UUID player) throws Exception {
+        Map<String, String> authorize = begin(player);
+        provider.expect(authorize.get("code_challenge"), authorize.get("redirect_uri"), authorize.get("nonce"));
+        assertEquals(200, callback(authorize.get("state")));
+    }
+
     private Map<String, String> begin(UUID player) {
         String url = service.beginLogin(player).orElseThrow();
         assertTrue(url.startsWith(provider.issuer() + "/o/authorize/"));
@@ -180,6 +214,8 @@ class LoginFlowTest {
         volatile String redirectUri;
         volatile String nonce;
         volatile boolean corruptSignature;
+        volatile boolean accessExpired;
+        volatile List<String> groups = List.of("TREO", "F-Kult");
 
         TestProvider(TestJwt keys, String clientId) throws IOException {
             this.keys = keys;
@@ -187,8 +223,30 @@ class LoginFlowTest {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/o/.well-known/jwks.json", exchange ->
                     respond(exchange, 200, keys.jwks()));
+            server.createContext("/o/userinfo/", exchange -> {
+                String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                boolean accepted = "Bearer access-refreshed".equals(authorization)
+                        || ("Bearer access".equals(authorization) && !accessExpired);
+                if (!accepted) {
+                    respond(exchange, 401, "{\"error\":\"invalid_token\"}");
+                    return;
+                }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("sub", "member-1");
+                body.put("username", "kresten");
+                body.put("groups", groups);
+                respond(exchange, 200, gson.toJson(body));
+            });
             server.createContext("/o/token/", exchange -> {
                 Map<String, String> form = form(exchange);
+                if ("refresh_token".equals(form.get("grant_type"))) {
+                    if (!"refresh".equals(form.get("refresh_token"))) {
+                        respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
+                        return;
+                    }
+                    respond(exchange, 200, gson.toJson(refreshed()));
+                    return;
+                }
                 if (!"the-code".equals(form.get("code"))
                         || challenge == null
                         || !challenge.equals(CodeChallenge.compute(CodeChallengeMethod.S256, new CodeVerifier(form.get("code_verifier"))).getValue())
@@ -229,8 +287,17 @@ class LoginFlowTest {
             }
             Map<String, Object> tokens = new LinkedHashMap<>();
             tokens.put("access_token", "access");
+            tokens.put("refresh_token", "refresh");
             tokens.put("token_type", "Bearer");
             tokens.put("id_token", idToken);
+            return tokens;
+        }
+
+        private Map<String, Object> refreshed() {
+            Map<String, Object> tokens = new LinkedHashMap<>();
+            tokens.put("access_token", "access-refreshed");
+            tokens.put("refresh_token", "refresh-refreshed");
+            tokens.put("token_type", "Bearer");
             return tokens;
         }
 
