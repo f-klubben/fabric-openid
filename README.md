@@ -53,6 +53,11 @@ Install by dropping the jar and `fabric-api-0.169.0+26.3.jar` into the server's
 
 Login is disabled until `clientId` is set.
 
+Groups are re-read from the provider every 60 seconds while a player is online, so
+a group change applies without another `/login`. The tokens from a login are kept
+in `config/fabric-openid-sessions.json`; deleting that file forces every player to
+log in again.
+
 ## Provider application
 
 In the stregsystem admin (*OAuth2 Provider* → *Applications*):
