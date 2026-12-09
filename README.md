@@ -16,6 +16,7 @@ F-Klub Stregsystem OpenID provider, and the `groups` claim in the resulting
 python3 scripts/fetch-deps.py   # Minecraft server jar + Fabric API into libs/
 ./build.sh test                 # compile and run the unit tests
 ./build.sh                      # build/libs/fabric-openid-0.1.0.jar
+./build.sh release              # tag v0.1.0 and upload fabric-openid.jar
 ```
 
 Versions live in `build.properties`; the mod metadata is filled in at build time.

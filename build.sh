@@ -61,3 +61,27 @@ javac --release 25 -d "$TESTS" -cp "$ROOT/$OUT:$CLASSPATH:$ROOT/$JUNIT" @build/t
         --disable-banner \
         --details=tree
 )
+
+if [ "${1:-build}" != "release" ]; then
+    exit 0
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+    echo "a release needs a clean tree" >&2
+    exit 1
+fi
+
+if ! git merge-base --is-ancestor HEAD '@{u}'; then
+    echo "push HEAD before releasing" >&2
+    exit 1
+fi
+
+tag="v$mod_version"
+asset=$(mktemp -d)/fabric-openid.jar
+cp "$JAR" "$asset"
+if gh release view "$tag" >/dev/null 2>&1; then
+    gh release upload "$tag" "$asset" --clobber
+else
+    gh release create "$tag" "$asset" --target "$(git rev-parse HEAD)" --generate-notes
+fi
+echo "released $tag"
